@@ -39,6 +39,14 @@ pub struct Variant {
     /// release; the track volume and faders form one sum; releasing a track always detaches
     /// its channels.
     pub channel_lengths: bool,
+    /// Attenuation of volume 0 in the driver's squared-volume table: -723 (0.1 dB, the table's
+    /// floor) in older builds, -32768 in later ones.
+    pub db_zero: i16,
+    /// The driver's read-only data has a linear-volume table (`round(200 * log10(i / 127))`,
+    /// -32768 for 0) right after the squared one. Volume bytes above 127 (which the driver
+    /// does not range-check) then read that table instead of the shift and channel-order
+    /// tables, and attack values above 127 read different bytes.
+    pub linear_db_table: bool,
 }
 
 impl Variant {
@@ -54,6 +62,8 @@ impl Variant {
         absolute_wave_offsets: false,
         inst_kind5: false,
         channel_lengths: false,
+        db_zero: -723,
+        linear_db_table: false,
     };
 
     /// NitroSDK 3.x and later, and TwlSDK: every switch on.
@@ -68,6 +78,8 @@ impl Variant {
         absolute_wave_offsets: true,
         inst_kind5: true,
         channel_lengths: false,
+        db_zero: -32768,
+        linear_db_table: true,
     };
 }
 
@@ -131,6 +143,15 @@ impl Variant {
             (false, true) => Variant::NITRO_2,
             _ => return None,
         };
+        // the squared-volume table: [db0, -722, -721, -651, ...], then maybe the linear one
+        for i in 0..arm7.len().saturating_sub(520) / 2 {
+            let h = |k: usize| i16::from_le_bytes([arm7[2 * (i + k)], arm7[2 * (i + k) + 1]]);
+            if h(1) == -722 && h(2) == -721 && h(3) == -651 && h(127) == 0 {
+                v.db_zero = h(0);
+                v.linear_db_table = h(128) == -32768 && h(129) == -421 && h(130) == -361;
+                break;
+            }
+        }
         if !v.prepared_start {
             for i in 0..n.saturating_sub(4) {
                 if w(i) & 0xFFFF_0FFF != 0xE3A0_00F0 {

@@ -25,6 +25,10 @@ fn variant(v: &Value) -> Variant {
             x.tie_detaches = b("tie_detaches", x.tie_detaches);
             x.porta_releases = b("porta_releases", x.porta_releases);
             x.channel_lengths = b("channel_lengths", x.channel_lengths);
+            x.linear_db_table = b("linear_db_table", x.linear_db_table);
+            if let Some(z) = m.get("db_zero").and_then(Value::as_i64) {
+                x.db_zero = z as i16;
+            }
             x.mute_command = b("mute_command", x.mute_command);
             x.release_disable = b("release_disable", x.release_disable);
             x.absolute_wave_offsets = b("absolute_wave_offsets", x.absolute_wave_offsets);
@@ -42,7 +46,8 @@ fn variant_json(v: &Variant) -> Value {
         "tie_detaches": v.tie_detaches, "porta_releases": v.porta_releases,
         "mute_command": v.mute_command, "release_disable": v.release_disable,
         "absolute_wave_offsets": v.absolute_wave_offsets, "inst_kind5": v.inst_kind5,
-        "channel_lengths": v.channel_lengths,
+        "channel_lengths": v.channel_lengths, "db_zero": v.db_zero,
+        "linear_db_table": v.linear_db_table,
     })
 }
 

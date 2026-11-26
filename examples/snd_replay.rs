@@ -42,6 +42,9 @@ fn main() {
     v.release_disable = b("release_disable");
     v.absolute_wave_offsets = b("absolute_wave_offsets");
     v.inst_kind5 = b("inst_kind5");
+    v.channel_lengths = b("channel_lengths");
+    v.linear_db_table = b("linear_db_table");
+    v.db_zero = vj["db_zero"].as_i64().unwrap() as i16;
     let data = SequenceData {
         seq: &seq,
         offset,

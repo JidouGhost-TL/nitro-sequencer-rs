@@ -87,6 +87,11 @@ fn variant(v: &Value) -> Res<Variant> {
     x.absolute_wave_offsets = b("absolute_wave_offsets")?;
     x.inst_kind5 = b("inst_kind5")?;
     x.channel_lengths = b("channel_lengths")?;
+    x.linear_db_table = b("linear_db_table")?;
+    x.db_zero = m
+        .get("db_zero")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| malformed("variant", "missing db_zero"))? as i16;
     Ok(x)
 }
 

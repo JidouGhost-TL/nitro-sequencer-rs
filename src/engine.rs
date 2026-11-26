@@ -94,18 +94,30 @@ fn sin_idx(i: i32) -> i8 {
     }
 }
 
-/// Squared-amplitude attenuation for a volume byte. Indices past 127 read the driver's
-/// following tables (shift table, channel order, attack table) as the retail code does.
-fn db(i: u8) -> i32 {
-    if i < 128 {
-        return i32::from(DECIBEL_SQUARE_TABLE[i as usize]);
+/// The driver's read-only data from the squared-volume table on, as 16-bit words for the
+/// volume lookups and as bytes for the attack lookups. Out-of-range indices (volume bytes
+/// above 127, attack values above 127) read the tables that follow or precede, as in the
+/// retail drivers: layout A is `[squared table][shift table][channel order][attack table]`,
+/// layout B (`Variant::linear_db_table`) has the linear-volume table after the squared one.
+fn rodata_byte(v: &Variant, k: usize) -> u8 {
+    // k: byte offset from the start of the squared table
+    if k < 256 {
+        let w = if k < 2 {
+            v.db_zero
+        } else {
+            DECIBEL_SQUARE_TABLE[k / 2]
+        };
+        return w.to_le_bytes()[k % 2];
     }
-    let o = (usize::from(i) - 128) * 2;
-    let b = |k: usize| rodata_after_db(k);
-    i32::from(i16::from_le_bytes([b(o), b(o + 1)]))
-}
-
-fn rodata_after_db(k: usize) -> u8 {
+    let mut k = k - 256;
+    if v.linear_db_table {
+        if k < 256 {
+            let i = k / 2;
+            let w = if i == 0 { -32768 } else { LINEAR_DB_TABLE[i] };
+            return w.to_le_bytes()[k % 2];
+        }
+        k -= 256;
+    }
     if k < 4 {
         SHIFT_TABLE[k]
     } else if k < 20 {
@@ -117,27 +129,27 @@ fn rodata_after_db(k: usize) -> u8 {
     }
 }
 
-fn attack_rate(a: u8) -> u8 {
-    if a < 0x6D {
-        0xFF - a
-    } else {
-        let idx = 0x7F_i32 - i32::from(a);
-        if idx >= 0 {
-            ATTACK_TABLE[idx as usize]
-        } else {
-            // before the attack table: channel order, shift table, decibel table (retail layout)
-            let back = (-idx) as usize; // 1..
-            if back <= 16 {
-                CHANNEL_ORDER[16 - back]
-            } else if back <= 20 {
-                SHIFT_TABLE[20 - back]
-            } else {
-                let o = 256 - (back - 20);
-                let v = DECIBEL_SQUARE_TABLE[o / 2].to_le_bytes();
-                v[o % 2]
-            }
-        }
+/// Squared-amplitude attenuation for a volume byte (see [`rodata_byte`] for bytes > 127).
+fn db(v: &Variant, i: u8) -> i32 {
+    if i == 0 {
+        return i32::from(v.db_zero);
     }
+    if i < 128 {
+        return i32::from(DECIBEL_SQUARE_TABLE[i as usize]);
+    }
+    let o = usize::from(i) * 2;
+    i32::from(i16::from_le_bytes([
+        rodata_byte(v, o),
+        rodata_byte(v, o + 1),
+    ]))
+}
+
+fn attack_rate(v: &Variant, a: u8) -> u8 {
+    if a < 0x6D {
+        return 0xFF - a;
+    }
+    let attack_at = 256 + if v.linear_db_table { 256 } else { 0 } + 20;
+    rodata_byte(v, (attack_at as i64 + 0x7F - i64::from(a)) as usize)
 }
 
 fn rate_conv(x: u8) -> u16 {
@@ -592,7 +604,7 @@ impl Driver {
     }
 
     // ------------------------------------------------------------------ channel stage
-    fn envelope(c: &mut ExChannel, periodic: bool) -> i32 {
+    fn envelope(v: &Variant, c: &mut ExChannel, periodic: bool) -> i32 {
         if periodic {
             match c.env_status {
                 0 => {
@@ -605,7 +617,7 @@ impl Driver {
                     }
                 }
                 1 => {
-                    let target = db(c.sustain);
+                    let target = db(v, c.sustain);
                     c.env_decay = c.env_decay.wrapping_sub(i32::from(c.decay));
                     if c.env_decay <= target * 0x80 {
                         c.env_decay = target << 7;
@@ -691,9 +703,9 @@ impl Driver {
                 continue;
             }
             let c = &mut self.channels[ch];
-            let mut vol = db(c.velocity);
+            let mut vol = db(&v, c.velocity);
             let mut pitch = (i32::from(c.key) - i32::from(c.original_key)) * 0x40;
-            vol += Self::envelope(c, periodic);
+            vol += Self::envelope(&v, c, periodic);
             pitch += Self::sweep(c, periodic, v.channel_lengths);
             let lv = c.lfo.value();
             let mut lfo = 0i32;
@@ -1007,7 +1019,7 @@ impl Driver {
             c.key = key;
             c.original_key = inst.key;
             c.velocity = vel;
-            c.attack = attack_rate(inst.attack);
+            c.attack = attack_rate(&self.variant, inst.attack);
             c.decay = rate_conv(inst.decay);
             c.sustain = inst.sustain;
             Self::set_release(c, release);
@@ -1072,9 +1084,9 @@ impl Driver {
             // oldest drivers: one volume sum (faders included), every channel, no release here
             let vol = (p.ext_volume as i32
                 + i32::from(tr.ext_volume)
-                + db(p.volume)
-                + db(tr.volume)
-                + db(tr.volume2)) as i16;
+                + db(&v, p.volume)
+                + db(&v, tr.volume)
+                + db(&v, tr.volume2)) as i16;
             let pan = (i32::from(tr.pan) + i32::from(tr.ext_pan)).clamp(-0x80, 0x7F);
             let bend = (i32::from(tr.pitch_bend) as u32)
                 .wrapping_mul(u32::from(tr.bend_range))
@@ -1097,7 +1109,7 @@ impl Driver {
             let _ = release;
             return;
         }
-        let mut vol = db(p.volume) + db(tr.volume) + db(tr.volume2);
+        let mut vol = db(&v, p.volume) + db(&v, tr.volume) + db(&v, tr.volume2);
         let mut vol2 = i32::from(tr.ext_volume) + i32::from(p.ext_volume);
         let mut pan = i32::from(tr.pan);
         if v.pan_range && tr.pan_range != 0x7F {
@@ -1323,7 +1335,7 @@ impl Driver {
         let tr = self.tracks[t];
         let c = &mut self.channels[ch];
         if tr.attack != 0xFF {
-            c.attack = attack_rate(tr.attack);
+            c.attack = attack_rate(&self.variant, tr.attack);
         }
         if tr.decay != 0xFF {
             c.decay = rate_conv(tr.decay);
