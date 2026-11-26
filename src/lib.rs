@@ -323,6 +323,16 @@ impl Renderer {
         &self.hw
     }
 
+    /// The hardware model, mutable (e.g. to log the register writes for a replay).
+    pub fn hardware_mut(&mut self) -> &mut Hardware {
+        &mut self.hw
+    }
+
+    /// The sample memory as the driver sees it.
+    pub fn memory(&self) -> &Memory {
+        &self.mem
+    }
+
     /// The layout in use.
     pub fn layout(&self) -> Layout {
         self.layout

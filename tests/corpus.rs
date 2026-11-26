@@ -66,16 +66,39 @@ fn unpack(b: &[u8]) -> Res<Bundle<'_>> {
     })
 }
 
+/// The driver build: the switch object `Variant::detect` reported for the sample's title.
+fn variant(v: &Value) -> Res<Variant> {
+    let m = v
+        .as_object()
+        .ok_or_else(|| malformed("variant", "not an object"))?;
+    let b = |k: &str| -> Res<bool> {
+        m.get(k)
+            .and_then(Value::as_bool)
+            .ok_or_else(|| malformed("variant", format!("missing {k}")))
+    };
+    let mut x = Variant::NITRO_4;
+    x.prepared_start = b("prepared_start")?;
+    x.pan_range = b("pan_range")?;
+    x.volume_clamp = b("volume_clamp")?;
+    x.tie_detaches = b("tie_detaches")?;
+    x.porta_releases = b("porta_releases")?;
+    x.mute_command = b("mute_command")?;
+    x.release_disable = b("release_disable")?;
+    x.absolute_wave_offsets = b("absolute_wave_offsets")?;
+    x.inst_kind5 = b("inst_kind5")?;
+    x.channel_lengths = b("channel_lengths")?;
+    Ok(x)
+}
+
 struct Render;
 
 impl Digest for Render {
     fn digest(&self, bytes: &[u8], args: &Args) -> Res<Value> {
         let b = unpack(bytes)?;
-        let variant = match args.str("variant") {
-            Some("nitro2") => Variant::NITRO_2,
-            Some("nitro4") => Variant::NITRO_4,
-            v => return Err(malformed("args", format!("variant {v:?}"))),
-        };
+        let variant = variant(
+            args.get("variant")
+                .ok_or_else(|| malformed("args", "no variant"))?,
+        )?;
         let ticks = args
             .u32("ticks")
             .ok_or_else(|| malformed("args", "missing ticks"))?;

@@ -34,6 +34,11 @@ pub struct Variant {
     pub absolute_wave_offsets: bool,
     /// The bank lookup accepts instrument type 5 (copied, then not played).
     pub inst_kind5: bool,
+    /// Oldest drivers (NitroSDK 2.0 before the 2.0.203 builds): a note's length is converted
+    /// to driver ticks at note-on and counted down in the channel stage, which starts the
+    /// release; the track volume and faders form one sum; releasing a track always detaches
+    /// its channels.
+    pub channel_lengths: bool,
 }
 
 impl Variant {
@@ -48,6 +53,7 @@ impl Variant {
         release_disable: false,
         absolute_wave_offsets: false,
         inst_kind5: false,
+        channel_lengths: false,
     };
 
     /// NitroSDK 3.x and later, and TwlSDK: every switch on.
@@ -61,6 +67,7 @@ impl Variant {
         release_disable: true,
         absolute_wave_offsets: true,
         inst_kind5: true,
+        channel_lengths: false,
     };
 }
 
@@ -124,6 +131,22 @@ impl Variant {
             (false, true) => Variant::NITRO_2,
             _ => return None,
         };
+        if !v.prepared_start {
+            for i in 0..n.saturating_sub(4) {
+                if w(i) & 0xFFFF_0FFF != 0xE3A0_00F0 {
+                    continue; // mov rX, #0xf0
+                }
+                let window = [w(i + 1), w(i + 2), w(i + 3)];
+                let sub1 = window.iter().any(|&x| x & 0xFFF0_0FFF == 0xE240_0001);
+                let mla = window
+                    .iter()
+                    .any(|&x| x & 0x0FE0_00F0 == 0x0020_0090 && x >> 28 == 0xE);
+                if sub1 && mla {
+                    v.channel_lengths = true;
+                    break;
+                }
+            }
+        }
         if let Some((last, cases)) = Self::cx_switch(arm7) {
             v.mute_command = last >= 0x17;
             let calls = |case: usize| cases.get(case).map(|&t| Self::calls_in_case(arm7, t));

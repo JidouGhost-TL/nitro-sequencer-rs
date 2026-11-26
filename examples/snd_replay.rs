@@ -1,0 +1,110 @@
+//! Register-write replay stream for a hardware/emulator cross-check: renders one sequence and
+//! writes (1) the crate's mixed PCM (`<out>.pcm`, stereo i16 at the hardware rate), (2) the
+//! register writes per driver tick (`<out>.stream`: u32 ticks, then per tick u16 count, u16 0,
+//! and per write u8 size, u8 0, u16 offset from 0x04000400, u32 value) with every source
+//! address moved by `delta` so the data fits a 4 MB DS main memory, and (3) the data block
+//! (`<out>.data`: the canonical layout from DATA_BASE).
+//!
+//! `snd_replay <seq> <offset> <bank> <swar0,swar1,..|-> <ticks> <variant-json> <delta-hex> <out>`
+use nitro_snd::{Renderer, SequenceData, Variant, DATA_BASE};
+use ntr_sound::Bus;
+
+fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    let rd = |p: &str| std::fs::read(p).unwrap();
+    let seq = rd(&a[1]);
+    let offset: u32 = a[2].parse().unwrap();
+    let bank = rd(&a[3]);
+    let sw: Vec<Option<Vec<u8>>> = a[4]
+        .split(',')
+        .map(|p| {
+            if p == "-" || p.is_empty() {
+                None
+            } else {
+                Some(rd(p))
+            }
+        })
+        .chain(std::iter::repeat(None))
+        .take(4)
+        .collect();
+    let ticks: u32 = a[5].parse().unwrap();
+    let vj: serde_json::Value = serde_json::from_str(&a[6]).unwrap();
+    let delta = u32::from_str_radix(a[7].trim_start_matches("0x"), 16).unwrap();
+    let out = &a[8];
+    let mut v = Variant::NITRO_4;
+    let b = |k: &str| vj[k].as_bool().unwrap();
+    v.prepared_start = b("prepared_start");
+    v.pan_range = b("pan_range");
+    v.volume_clamp = b("volume_clamp");
+    v.tie_detaches = b("tie_detaches");
+    v.porta_releases = b("porta_releases");
+    v.mute_command = b("mute_command");
+    v.release_disable = b("release_disable");
+    v.absolute_wave_offsets = b("absolute_wave_offsets");
+    v.inst_kind5 = b("inst_kind5");
+    let data = SequenceData {
+        seq: &seq,
+        offset,
+        bank: &bank,
+        wave_archives: [
+            sw[0].as_deref(),
+            sw[1].as_deref(),
+            sw[2].as_deref(),
+            sw[3].as_deref(),
+        ],
+    };
+    let mut r = Renderer::new(&data, v).unwrap();
+    r.hardware_mut().log_writes(true);
+    let mut stream: Vec<u8> = Vec::new();
+    stream.extend_from_slice(&ticks.to_le_bytes());
+    let mut pcm: Vec<i16> = Vec::new();
+    for t in 0..ticks {
+        r.tick();
+        let mut w = r.hardware_mut().take_writes();
+        if t == 0 {
+            // the init writes before logging: SOUNDCNT enable + master volume
+            w.insert(
+                0,
+                ntr_sound::RegWrite {
+                    addr: 0x0400_0500,
+                    size: 2,
+                    value: 0x807F,
+                },
+            );
+        }
+        stream.extend_from_slice(&(w.len() as u16).to_le_bytes());
+        stream.extend_from_slice(&0u16.to_le_bytes());
+        for x in w {
+            let mut val = x.value;
+            let off = x.addr - 0x0400_0400;
+            if off < 0x100 && off % 16 == 4 && x.size == 4 && val >= DATA_BASE {
+                val -= delta;
+            }
+            stream.push(x.size);
+            stream.push(0);
+            stream.extend_from_slice(&(off as u16).to_le_bytes());
+            stream.extend_from_slice(&val.to_le_bytes());
+        }
+        r.render_interval(&mut pcm);
+    }
+    let lay = r.layout();
+    let end = lay
+        .wave_archives
+        .iter()
+        .zip(data.wave_archives.iter())
+        .filter_map(|(a, d)| d.map(|d| a + d.len() as u32))
+        .max()
+        .unwrap_or(lay.bank + bank.len() as u32);
+    let blob: Vec<u8> = (DATA_BASE..end).map(|x| r.memory().read8(x)).collect();
+    std::fs::write(format!("{out}.stream"), &stream).unwrap();
+    std::fs::write(format!("{out}.data"), &blob).unwrap();
+    let pb: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+    std::fs::write(format!("{out}.pcm"), &pb).unwrap();
+    println!(
+        "{} ticks, {} stream bytes, {} data bytes, {} frames",
+        ticks,
+        stream.len(),
+        blob.len(),
+        pcm.len() / 2
+    );
+}

@@ -621,29 +621,30 @@ impl Driver {
         c.env_decay >> 7
     }
 
-    fn sweep(c: &mut ExChannel, periodic: bool) -> i32 {
+    fn sweep(c: &mut ExChannel, periodic: bool, always: bool) -> i32 {
         if c.sweep_pitch == 0 || c.sweep_counter >= c.sweep_length {
             return 0;
         }
         let r = (i64::from(c.sweep_pitch) * i64::from(c.sweep_length - c.sweep_counter))
             / i64::from(c.sweep_length);
-        if periodic && c.auto_sweep {
+        if periodic && (c.auto_sweep || always) {
             c.sweep_counter += 1;
         }
         r as i32
     }
 
+    /// The driver's channel callback. `status` 1: the channel ended (priority 0, callback
+    /// cleared); 3: its note length ran out in the channel stage (oldest drivers: priority 1,
+    /// callback cleared); 0: it was taken by another note. It always leaves its track's list.
     fn release_channel_callback(&mut self, ch: usize, status: u32) {
-        // the driver's channel callback: on status 1 (ended) the channel loses its priority
-        // and callback; in both cases it leaves its track's list
         let Some(owner) = self.channels[ch].owner else {
             if status == 1 {
                 self.channels[ch].prio = 0;
             }
             return;
         };
-        if status == 1 {
-            self.channels[ch].prio = 0;
+        if status == 1 || status == 3 {
+            self.channels[ch].prio = if status == 1 { 0 } else { 1 };
             self.channels[ch].owner = None;
         }
         let t = usize::from(owner);
@@ -693,7 +694,7 @@ impl Driver {
             let mut vol = db(c.velocity);
             let mut pitch = (i32::from(c.key) - i32::from(c.original_key)) * 0x40;
             vol += Self::envelope(c, periodic);
-            pitch += Self::sweep(c, periodic);
+            pitch += Self::sweep(c, periodic, v.channel_lengths);
             let lv = c.lfo.value();
             let mut lfo = 0i32;
             if lv != 0 {
@@ -756,6 +757,17 @@ impl Driver {
             if pan != c.pan {
                 c.pan = pan;
                 c.sync |= 0x10;
+            }
+            if v.channel_lengths && periodic && c.length > 0 {
+                c.length -= 1;
+                if c.length == 0 {
+                    if c.owner.is_some() {
+                        self.release_channel_callback(ch, 3);
+                    } else {
+                        self.channels[ch].prio = 1;
+                    }
+                    self.channels[ch].env_status = 3;
+                }
             }
         }
     }
@@ -1056,6 +1068,35 @@ impl Driver {
         let v = self.variant;
         let tr = self.tracks[t];
         let p = self.players[player];
+        if v.channel_lengths {
+            // oldest drivers: one volume sum (faders included), every channel, no release here
+            let vol = (p.ext_volume as i32
+                + i32::from(tr.ext_volume)
+                + db(p.volume)
+                + db(tr.volume)
+                + db(tr.volume2)) as i16;
+            let pan = (i32::from(tr.pan) + i32::from(tr.ext_pan)).clamp(-0x80, 0x7F);
+            let bend = (i32::from(tr.pitch_bend) as u32)
+                .wrapping_mul(u32::from(tr.bend_range))
+                .wrapping_mul(0x40) as i32
+                >> 7;
+            let pitch = (i32::from(tr.ext_pitch) + bend) as i16;
+            let mut cur = tr.channels;
+            while let Some(ci) = cur {
+                let c = &mut self.channels[usize::from(ci)];
+                c.user_decay = vol;
+                c.user_pitch = pitch;
+                c.user_pan = pan as i8;
+                c.lfo.target = tr.lfo.target;
+                c.lfo.speed = tr.lfo.speed;
+                c.lfo.depth = tr.lfo.depth;
+                c.lfo.range = tr.lfo.range;
+                c.lfo.delay = tr.lfo.delay;
+                cur = c.next;
+            }
+            let _ = release;
+            return;
+        }
         let mut vol = db(p.volume) + db(tr.volume) + db(tr.volume2);
         let mut vol2 = i32::from(tr.ext_volume) + i32::from(p.ext_volume);
         let mut pan = i32::from(tr.pan);
@@ -1099,6 +1140,23 @@ impl Driver {
 
     fn track_release(&mut self, t: usize, player: usize, release: i32) {
         self.track_update(t, player, false);
+        if self.variant.channel_lengths {
+            let mut cur = self.tracks[t].channels;
+            while let Some(ci) = cur {
+                let c = &mut self.channels[usize::from(ci)];
+                if c.active {
+                    if release >= 0 {
+                        Self::set_release(c, release as u8);
+                    }
+                    c.prio = 1;
+                    c.env_status = 3;
+                }
+                c.owner = None;
+                cur = c.next;
+            }
+            self.tracks[t].channels = None;
+            return;
+        }
         let mut cur = self.tracks[t].channels;
         while let Some(ci) = cur {
             let c = &mut self.channels[usize::from(ci)];
@@ -1198,6 +1256,20 @@ impl Driver {
 
     fn note_on(&mut self, mem: &Memory, t: usize, player: usize, key: i32, vel: u8, length: i32) {
         let tr = self.tracks[t];
+        let mut length = length;
+        if self.variant.channel_lengths {
+            // oldest drivers: the length becomes driver ticks at the current tempo, rounded up
+            let p = self.players[player];
+            let step = ((u32::from(p.tempo) * u32::from(p.tempo_ratio)) >> 8) as i32;
+            length = if step == 0 {
+                0
+            } else {
+                length
+                    .wrapping_mul(240)
+                    .wrapping_add(step - 1)
+                    .wrapping_div(step)
+            };
+        }
         let mut ch: Option<usize> = None;
         if tr.flags & 8 != 0 {
             if let Some(c) = tr.channels {
@@ -1229,7 +1301,15 @@ impl Driver {
                 ) else {
                     return;
                 };
-                let len = if tr.flags & 8 != 0 { -1 } else { length };
+                let len = if tr.flags & 8 != 0 {
+                    if self.variant.channel_lengths {
+                        0
+                    } else {
+                        -1
+                    }
+                } else {
+                    length
+                };
                 if !self.inst_setup(mem, c, key as u8, vel, len, bank, &inst) {
                     self.channels[c].prio = 0;
                     self.channels[c].owner = None;
@@ -1261,7 +1341,9 @@ impl Driver {
         }
         if tr.porta_time == 0 {
             c.sweep_length = length;
-            c.auto_sweep = false;
+            if !self.variant.channel_lengths {
+                c.auto_sweep = false;
+            }
         } else {
             let sp = i32::from(c.sweep_pitch).abs();
             let pt = u32::from(tr.porta_time);
@@ -1272,8 +1354,12 @@ impl Driver {
 
     /// One step of one track. Returns false when the track ended (`0xFF`).
     fn track_step(&mut self, mem: &Memory, t: usize, player: usize, play: bool) -> bool {
-        // per-tick channel counters
-        let mut cur = self.tracks[t].channels;
+        // per-tick channel counters (the oldest drivers count in the channel stage)
+        let mut cur = if self.variant.channel_lengths {
+            None
+        } else {
+            self.tracks[t].channels
+        };
         while let Some(ci) = cur {
             let c = &mut self.channels[usize::from(ci)];
             if c.length > 0 {
@@ -1330,7 +1416,12 @@ impl Driver {
                 }
                 key = key.clamp(0, 0x7F);
                 if self.tracks[t].flags & 4 == 0 && play {
-                    self.note_on(mem, t, player, key, vel, if len > 0 { len } else { -1 });
+                    let len = if self.variant.channel_lengths || len > 0 {
+                        len
+                    } else {
+                        -1
+                    };
+                    self.note_on(mem, t, player, key, vel, len);
                 }
                 self.tracks[t].porta_key = key as u8;
                 if self.tracks[t].flags & 2 != 0 {
