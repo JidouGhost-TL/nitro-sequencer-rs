@@ -66,8 +66,9 @@ use ntr_sound::{Hardware, Memory};
 /// Timer clocks per driver tick: the SND alarm period, 2728 OS ticks of 64 bus clocks
 /// (174592 bus clocks, about 5.21 ms), read from the retail drivers.
 pub const TICK_TIMER_CLOCKS: u32 = 87_296;
-/// Address the canonical layout places the first file at.
-pub const DATA_BASE: u32 = 0x0240_0000;
+/// Address the canonical layout places the first file at (a region apart from the driver
+/// image, so files of any size fit; only `SOUNDxSAD` values depend on it).
+pub const DATA_BASE: u32 = 0x0800_0000;
 /// Alignment of every file in the canonical layout.
 pub const DATA_ALIGN: u32 = 0x100;
 /// Address of the shared work block in the canonical layout.
@@ -196,6 +197,21 @@ impl Layout {
     }
 }
 
+/// The sound unit's view of the data: its source address is 27 bits wide, so the canonical
+/// data window at [`DATA_BASE`] appears to it at `DATA_BASE & 0x07FF_FFFF`.
+struct DataView<'a>(&'a Memory);
+
+impl ntr_sound::Bus for DataView<'_> {
+    fn read8(&self, addr: u32) -> u8 {
+        let a = if addr < 0x0200_0000 {
+            addr | DATA_BASE
+        } else {
+            addr
+        };
+        self.0.read8(a)
+    }
+}
+
 /// Plays one sequence through the driver and the hardware model.
 ///
 /// The canonical drive (what the golden harness runs on the retail driver): the driver's
@@ -290,8 +306,8 @@ impl Renderer {
     /// Render the interval up to the next tick as interleaved stereo `i16` samples at
     /// [`ntr_sound::OUTPUT_RATE_HZ`] (170 or 171 frames per tick).
     pub fn render_interval(&mut self, out: &mut Vec<i16>) {
-        let mem = &self.mem;
-        self.hw.render(mem, TICK_TIMER_CLOCKS, &mut |l, r| {
+        let mem = DataView(&self.mem);
+        self.hw.render(&mem, TICK_TIMER_CLOCKS, &mut |l, r| {
             out.push(l);
             out.push(r);
         });
