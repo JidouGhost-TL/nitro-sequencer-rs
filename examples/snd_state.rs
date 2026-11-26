@@ -13,23 +13,45 @@ fn variant(v: &Value) -> Variant {
     match v {
         Value::String(s) if s == "nitro2" => Variant::NITRO_2,
         Value::Object(m) => {
-            let mut x = Variant::NITRO_4;
+            let mut x = if m.get("base").and_then(Value::as_str) == Some("nitro2") {
+                Variant::NITRO_2
+            } else {
+                Variant::NITRO_4
+            };
             let b = |k: &str, d: bool| m.get(k).and_then(Value::as_bool).unwrap_or(d);
             x.prepared_start = b("prepared_start", x.prepared_start);
             x.pan_range = b("pan_range", x.pan_range);
             x.volume_clamp = b("volume_clamp", x.volume_clamp);
             x.tie_detaches = b("tie_detaches", x.tie_detaches);
+            x.porta_releases = b("porta_releases", x.porta_releases);
             x.mute_command = b("mute_command", x.mute_command);
             x.release_disable = b("release_disable", x.release_disable);
             x.absolute_wave_offsets = b("absolute_wave_offsets", x.absolute_wave_offsets);
             x.inst_kind5 = b("inst_kind5", x.inst_kind5);
+            x.porta_releases = b("porta_releases", x.porta_releases);
             x
         }
         _ => Variant::NITRO_4,
     }
 }
 
+fn variant_json(v: &Variant) -> Value {
+    json!({
+        "prepared_start": v.prepared_start, "pan_range": v.pan_range, "volume_clamp": v.volume_clamp,
+        "tie_detaches": v.tie_detaches, "porta_releases": v.porta_releases,
+        "mute_command": v.mute_command, "release_disable": v.release_disable,
+        "absolute_wave_offsets": v.absolute_wave_offsets, "inst_kind5": v.inst_kind5,
+    })
+}
+
 fn run(job: &Value) -> Result<Value, String> {
+    if let Some(p) = job["detect"].as_str() {
+        let arm7 = std::fs::read(p).map_err(|e| e.to_string())?;
+        return Ok(match Variant::detect(&arm7) {
+            Some(v) => json!({"variant": variant_json(&v)}),
+            None => json!({"variant": null}),
+        });
+    }
     let rd = |k: &str| -> Result<Vec<u8>, String> {
         std::fs::read(job[k].as_str().ok_or(k)?).map_err(|e| format!("{k}: {e}"))
     };

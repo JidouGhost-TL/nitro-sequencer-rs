@@ -1535,7 +1535,7 @@ impl Driver {
                 let tr = &mut self.tracks[t];
                 tr.porta_key = b.wrapping_add(tr.transpose as u8);
                 tr.flags |= 0x20;
-                if !v.tie_detaches {
+                if v.porta_releases {
                     self.track_release(t, player, -1);
                 }
             }
@@ -1546,7 +1546,7 @@ impl Driver {
             0xCE => {
                 let f = &mut self.tracks[t].flags;
                 *f = (*f & !0x20) | (b & 1) << 5;
-                if !v.tie_detaches {
+                if v.porta_releases {
                     self.track_release(t, player, -1);
                 }
             }

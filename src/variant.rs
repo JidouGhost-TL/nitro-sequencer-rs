@@ -20,9 +20,11 @@ pub struct Variant {
     /// applied above -0x8000.
     pub volume_clamp: bool,
     /// `0xC8` (tie) releases the track's channels and detaches them; older drivers only
-    /// release. Older drivers also release on `0xC9` (portamento key) and `0xCE` (portamento
-    /// switch).
+    /// release.
     pub tie_detaches: bool,
+    /// `0xC9` (portamento key) and `0xCE` (portamento switch) release the track's channels
+    /// (the oldest drivers only).
+    pub porta_releases: bool,
     /// `0xD6` (print variable, no effect) and `0xD7` (mute) exist.
     pub mute_command: bool,
     /// An instrument release of 255 means "no release": the note length becomes -1 (play to
@@ -41,6 +43,7 @@ impl Variant {
         pan_range: false,
         volume_clamp: false,
         tie_detaches: false,
+        porta_releases: true,
         mute_command: false,
         release_disable: false,
         absolute_wave_offsets: false,
@@ -53,11 +56,152 @@ impl Variant {
         pan_range: true,
         volume_clamp: true,
         tie_detaches: true,
+        porta_releases: false,
         mute_command: true,
         release_disable: true,
         absolute_wave_offsets: true,
         inst_kind5: true,
     };
+}
+
+impl Variant {
+    /// Detect the driver build from an ARM7 module (the static module as stored in the ROM,
+    /// autoload copies included). Returns `None` when no SND driver is linked.
+    ///
+    /// - The player-start routine stores the tempo accumulator right after the tempo
+    ///   (`0x78`) and the tempo ratio (`0x100`): from a `mov rX, #0xF0` in the prepare/start
+    ///   drivers ([`Variant::prepared_start`] and the switches that came with it), from a
+    ///   zero register in the older ones.
+    /// - The track interpreter's switch over commands `0xC0..` (a branch table, or the
+    ///   halfword offset table of the TwlSDK compiler) gives the last command handled
+    ///   (`0xD7`: [`Variant::mute_command`]) and the handlers of `0xC8` (two calls: release
+    ///   and detach, [`Variant::tie_detaches`]) and `0xC9` (a call: [`Variant::porta_releases`]).
+    ///
+    /// Both readings are checked by the corpus gate, which renders every title with the
+    /// variant detected here.
+    pub fn detect(arm7: &[u8]) -> Option<Variant> {
+        let n = arm7.len() / 4;
+        let w = |i: usize| {
+            u32::from_le_bytes([
+                arm7[4 * i],
+                arm7[4 * i + 1],
+                arm7[4 * i + 2],
+                arm7[4 * i + 3],
+            ])
+        };
+        let (mut new, mut old) = (false, false);
+        for i in 0..n {
+            let x = w(i);
+            if x & 0xFFFF_0FFF != 0xE3A0_0C01 {
+                continue; // mov rA, #0x100
+            }
+            let ra = (x >> 12) & 15;
+            for j in i + 1..(i + 4).min(n) {
+                let y = w(j);
+                if y & 0xFFF0_0FFF != 0xE1C0_01BA || (y >> 12) & 15 != ra {
+                    continue; // strh rA, [rB, #0x1a]
+                }
+                let rb = (y >> 16) & 15;
+                for k in j + 1..(j + 4).min(n) {
+                    let z = w(k);
+                    if z & 0xFFF0_0FFF == 0xE1C0_01BC && (z >> 16) & 15 == rb {
+                        // strh rC, [rB, #0x1c]
+                        let rc = (z >> 12) & 15;
+                        let p = w(k - 1);
+                        if p & 0xFFFF_0FFF == 0xE3A0_00F0 && (p >> 12) & 15 == rc {
+                            new = true;
+                        } else {
+                            old = true;
+                        }
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        let mut v = match (new, old) {
+            (true, false) => Variant::NITRO_4,
+            (false, true) => Variant::NITRO_2,
+            _ => return None,
+        };
+        if let Some((last, cases)) = Self::cx_switch(arm7) {
+            v.mute_command = last >= 0x17;
+            let calls = |case: usize| cases.get(case).map(|&t| Self::calls_in_case(arm7, t));
+            if let Some(c8) = calls(8) {
+                v.tie_detaches = c8 >= 2;
+            }
+            if let Some(c9) = calls(9) {
+                v.porta_releases = c9 >= 1;
+            }
+        }
+        Some(v)
+    }
+
+    /// The `0xC0..` command switch: (highest case index, case targets as word indices).
+    fn cx_switch(a: &[u8]) -> Option<(usize, alloc::vec::Vec<usize>)> {
+        let n = a.len() / 4;
+        let w = |i: usize| u32::from_le_bytes([a[4 * i], a[4 * i + 1], a[4 * i + 2], a[4 * i + 3]]);
+        for i in 0..n.saturating_sub(6) {
+            let x = w(i);
+            if x & 0xFFF0_0FFF != 0xE240_00C0 {
+                continue; // sub rA, rB, #0xc0
+            }
+            let ra = (x >> 12) & 15;
+            let c = w(i + 1);
+            if c & 0xFFFF_FF00 != (0xE350_0000 | ra << 16) {
+                continue; // cmp rA, #imm
+            }
+            let last = (c & 0xFF) as usize;
+            if w(i + 2) == 0x908F_F100 | ra {
+                // addls pc, pc, rA, lsl #2 ; b default ; b case0 ...
+                let mut t = alloc::vec::Vec::new();
+                for k in 0..=last {
+                    let j = i + 4 + k;
+                    if j >= n || w(j) >> 24 != 0xEA {
+                        return None;
+                    }
+                    let off = ((w(j) & 0x00FF_FFFF) << 8) as i32 >> 8;
+                    t.push((j as i64 + 2 + off as i64) as usize);
+                }
+                return Some((last, t));
+            }
+            // TwlSDK: bhi ; add rA, pc, rA, lsl #1 ; ldrh rA, [rA, #4] ; add pc, pc, rA
+            if w(i + 2) >> 24 == 0x8A
+                && w(i + 3) == 0xE08F_0081 | ra << 12 | ra
+                && w(i + 4) == 0xE1D0_00B4 | ra << 16 | ra << 12
+                && w(i + 5) == 0xE08F_F000 | ra
+            {
+                let table = 4 * (i + 3) + 8 + 4;
+                let mut t = alloc::vec::Vec::new();
+                for k in 0..=last {
+                    let o = table + 2 * k;
+                    let h = u16::from_le_bytes([*a.get(o)?, *a.get(o + 1)?]) as usize;
+                    t.push((4 * (i + 5) + 8 + h) / 4);
+                }
+                return Some((last, t));
+            }
+        }
+        None
+    }
+
+    /// `BL` instructions in a case body up to its closing unconditional branch.
+    fn calls_in_case(a: &[u8], start: usize) -> usize {
+        let n = a.len() / 4;
+        let mut calls = 0;
+        for j in start..(start + 32).min(n) {
+            let x = u32::from_le_bytes([a[4 * j], a[4 * j + 1], a[4 * j + 2], a[4 * j + 3]]);
+            match x >> 24 {
+                0xEB => calls += 1,
+                0xEA => break,
+                _ => {}
+            }
+            // pop {..., pc} / bx lr also end a body
+            if x & 0xFFFF_8000 == 0xE8BD_8000 || x == 0xE12F_FF1E {
+                break;
+            }
+        }
+        calls
+    }
 }
 
 impl Default for Variant {
