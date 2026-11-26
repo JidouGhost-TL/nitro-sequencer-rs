@@ -1,0 +1,26 @@
+[package]
+name = "nitro-snd"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+authors = ["The ndskit Authors"]
+description = "Pure Rust, zero-dependency software synthesizer and byte-exact golden-tested emulator of the Nintendo DS NitroSDK SND sound driver (SSEQ / SSAR sequences, SBNK banks, SWAR waves)"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/jidoughost-tl/nitro-snd-rs"
+keywords = ["nds", "nitro", "sseq", "audio", "synthesizer"]
+categories = ["multimedia::audio", "emulators", "no-std"]
+
+[dependencies]
+ntr-sound = { version = "=0.1.0", path = "../ntr-sound-rs", default-features = false, features = ["alloc"] }
+
+[features]
+default = ["std"]
+std = ["alloc", "ntr-sound/std"]
+alloc = []
+
+[dev-dependencies]
+formatkit-core = "=0.1.16"
+formatkit-corpus-test = "=0.1.16"
+serde_json = "1"
+sha2 = "0.10"
