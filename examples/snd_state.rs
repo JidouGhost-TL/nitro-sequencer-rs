@@ -112,6 +112,9 @@ fn run(job: &Value) -> Result<Value, String> {
             dump.extend_from_slice(r.registers());
         }
         n += 1;
+        if r.driver().runaway {
+            return Err("a track loops without waiting (the retail driver never returns)".into());
+        }
         if r.is_finished() {
             break;
         }

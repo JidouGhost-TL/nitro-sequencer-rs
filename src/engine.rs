@@ -428,7 +428,13 @@ pub struct Driver {
     pub master_pan: i32,
     /// Shared work block (player status, variables, tick counters).
     pub shared: [u8; SHARED_WORK_SIZE],
+    /// A track executed more than [`COMMAND_LIMIT`] commands in one step (a loop without
+    /// waits; the retail driver never returns from such a step). The track was stopped.
+    pub runaway: bool,
 }
+
+/// Commands one track may execute in one step before it counts as a runaway loop.
+pub const COMMAND_LIMIT: u32 = 1 << 20;
 
 impl Driver {
     /// A driver after its init calls (channel, sequencer and alarm init).
@@ -442,6 +448,7 @@ impl Driver {
             lock: [0; 2],
             master_pan: -1,
             shared: [0; SHARED_WORK_SIZE],
+            runaway: false,
         };
         for (i, c) in d.channels.iter_mut().enumerate() {
             c.id = i as u8;
@@ -1378,7 +1385,13 @@ impl Driver {
             }
         }
         let v = self.variant;
+        let mut steps = 0u32;
         while self.tracks[t].wait == 0 && self.tracks[t].flags & 0x10 == 0 {
+            steps += 1;
+            if steps > COMMAND_LIMIT {
+                self.runaway = true;
+                return false;
+            }
             let mut run = true;
             let mut use_type = false;
             let mut ty = 0u8;
