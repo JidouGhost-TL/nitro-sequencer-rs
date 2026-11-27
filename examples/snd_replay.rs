@@ -9,6 +9,17 @@
 use nitro_snd::{Renderer, SequenceData, Variant, DATA_BASE};
 use ntr_sound::Bus;
 
+fn hex_tail(s: &str) -> [u8; 512] {
+    let mut t = [0u8; 512];
+    for (i, b) in t.iter_mut().enumerate() {
+        *b = s
+            .get(2 * i..2 * i + 2)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .unwrap_or(0);
+    }
+    t
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let rd = |p: &str| std::fs::read(p).unwrap();
@@ -45,6 +56,7 @@ fn main() {
     v.channel_lengths = b("channel_lengths");
     v.linear_db_table = b("linear_db_table");
     v.db_zero = vj["db_zero"].as_i64().unwrap() as i16;
+    v.rodata_tail = hex_tail(vj["rodata_tail"].as_str().unwrap());
     let data = SequenceData {
         seq: &seq,
         offset,

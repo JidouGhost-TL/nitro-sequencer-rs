@@ -47,6 +47,49 @@ pub struct Variant {
     /// does not range-check) then read that table instead of the shift and channel-order
     /// tables, and attack values above 127 read different bytes.
     pub linear_db_table: bool,
+    /// The 512 bytes of read-only data that follow the squared-volume table in this build.
+    /// The driver does not range-check volume bytes (track volume and expression can wrap
+    /// to 128..255 in retail sequences) nor attack values; those read these bytes. Detection
+    /// copies them from the ARM7 module; the constants hold the common layouts.
+    pub rodata_tail: [u8; 512],
+}
+
+/// The common layouts after the squared-volume table: (linear table,) shift table, channel
+/// order, attack table, then zeros (the bytes after those differ per build).
+const fn tail(linear: bool) -> [u8; 512] {
+    let mut t = [0u8; 512];
+    let mut o = 0;
+    if linear {
+        let mut i = 0;
+        while i < 128 {
+            let w = if i == 0 {
+                -32768i16
+            } else {
+                crate::tables::LINEAR_DB_TABLE[i]
+            };
+            let b = w.to_le_bytes();
+            t[2 * i] = b[0];
+            t[2 * i + 1] = b[1];
+            i += 1;
+        }
+        o = 256;
+    }
+    let mut i = 0;
+    while i < 4 {
+        t[o + i] = crate::tables::SHIFT_TABLE[i];
+        i += 1;
+    }
+    i = 0;
+    while i < 16 {
+        t[o + 4 + i] = crate::tables::CHANNEL_ORDER[i];
+        i += 1;
+    }
+    i = 0;
+    while i < 19 {
+        t[o + 20 + i] = crate::tables::ATTACK_TABLE[i];
+        i += 1;
+    }
+    t
 }
 
 impl Variant {
@@ -64,6 +107,7 @@ impl Variant {
         channel_lengths: false,
         db_zero: -723,
         linear_db_table: false,
+        rodata_tail: tail(false),
     };
 
     /// NitroSDK 3.x and later, and TwlSDK: every switch on.
@@ -80,6 +124,7 @@ impl Variant {
         channel_lengths: false,
         db_zero: -32768,
         linear_db_table: true,
+        rodata_tail: tail(true),
     };
 }
 
@@ -149,6 +194,10 @@ impl Variant {
             if h(1) == -722 && h(2) == -721 && h(3) == -651 && h(127) == 0 {
                 v.db_zero = h(0);
                 v.linear_db_table = h(128) == -32768 && h(129) == -421 && h(130) == -361;
+                let start = 2 * i + 256;
+                let end = (start + 512).min(arm7.len());
+                v.rodata_tail = [0; 512];
+                v.rodata_tail[..end - start].copy_from_slice(&arm7[start..end]);
                 break;
             }
         }

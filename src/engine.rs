@@ -109,24 +109,7 @@ fn rodata_byte(v: &Variant, k: usize) -> u8 {
         };
         return w.to_le_bytes()[k % 2];
     }
-    let mut k = k - 256;
-    if v.linear_db_table {
-        if k < 256 {
-            let i = k / 2;
-            let w = if i == 0 { -32768 } else { LINEAR_DB_TABLE[i] };
-            return w.to_le_bytes()[k % 2];
-        }
-        k -= 256;
-    }
-    if k < 4 {
-        SHIFT_TABLE[k]
-    } else if k < 20 {
-        CHANNEL_ORDER[k - 4]
-    } else if k < 39 {
-        ATTACK_TABLE[k - 20]
-    } else {
-        0
-    }
+    v.rodata_tail.get(k - 256).copied().unwrap_or(0)
 }
 
 /// Squared-amplitude attenuation for a volume byte (see [`rodata_byte`] for bytes > 127).

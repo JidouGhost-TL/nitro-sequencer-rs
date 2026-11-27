@@ -9,6 +9,17 @@ use nitro_snd::{Renderer, SequenceData, Variant};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+fn hex_tail(s: &str) -> [u8; 512] {
+    let mut t = [0u8; 512];
+    for (i, b) in t.iter_mut().enumerate() {
+        *b = s
+            .get(2 * i..2 * i + 2)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .unwrap_or(0);
+    }
+    t
+}
+
 fn variant(v: &Value) -> Variant {
     match v {
         Value::String(s) if s == "nitro2" => Variant::NITRO_2,
@@ -26,6 +37,9 @@ fn variant(v: &Value) -> Variant {
             x.porta_releases = b("porta_releases", x.porta_releases);
             x.channel_lengths = b("channel_lengths", x.channel_lengths);
             x.linear_db_table = b("linear_db_table", x.linear_db_table);
+            if let Some(h) = m.get("rodata_tail").and_then(Value::as_str) {
+                x.rodata_tail = hex_tail(h);
+            }
             if let Some(z) = m.get("db_zero").and_then(Value::as_i64) {
                 x.db_zero = z as i16;
             }
@@ -48,6 +62,7 @@ fn variant_json(v: &Variant) -> Value {
         "absolute_wave_offsets": v.absolute_wave_offsets, "inst_kind5": v.inst_kind5,
         "channel_lengths": v.channel_lengths, "db_zero": v.db_zero,
         "linear_db_table": v.linear_db_table,
+        "rodata_tail": v.rodata_tail.iter().map(|b| format!("{b:02x}")).collect::<String>(),
     })
 }
 

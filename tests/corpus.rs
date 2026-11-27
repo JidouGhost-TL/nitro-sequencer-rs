@@ -92,7 +92,23 @@ fn variant(v: &Value) -> Res<Variant> {
         .get("db_zero")
         .and_then(Value::as_i64)
         .ok_or_else(|| malformed("variant", "missing db_zero"))? as i16;
+    let h = m
+        .get("rodata_tail")
+        .and_then(Value::as_str)
+        .ok_or_else(|| malformed("variant", "missing rodata_tail"))?;
+    x.rodata_tail = hex_tail(h);
     Ok(x)
+}
+
+fn hex_tail(s: &str) -> [u8; 512] {
+    let mut t = [0u8; 512];
+    for (i, b) in t.iter_mut().enumerate() {
+        *b = s
+            .get(2 * i..2 * i + 2)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .unwrap_or(0);
+    }
+    t
 }
 
 struct Render;
