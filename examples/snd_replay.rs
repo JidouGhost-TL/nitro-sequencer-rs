@@ -6,8 +6,8 @@
 //! (`<out>.data`: the canonical layout from DATA_BASE).
 //!
 //! `snd_replay <seq> <offset> <bank> <swar0,swar1,..|-> <ticks> <variant-json> <delta-hex> <out>`
-use nitro_snd::{Renderer, SequenceData, Variant, DATA_BASE};
-use ntr_sound::Bus;
+use nds_spu::Bus;
+use nitro_sequencer::{Renderer, SequenceData, Variant, DATA_BASE};
 
 fn hex_tail(s: &str) -> [u8; 512] {
     let mut t = [0u8; 512];
@@ -80,7 +80,7 @@ fn main() {
             // the init writes before logging: SOUNDCNT enable + master volume
             w.insert(
                 0,
-                ntr_sound::RegWrite {
+                nds_spu::RegWrite {
                     addr: 0x0400_0500,
                     size: 2,
                     value: 0x807F,

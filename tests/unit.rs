@@ -1,8 +1,8 @@
 //! Unit tests on synthetic inputs (the real-data gate is `tests/corpus.rs`).
 
-use nitro_snd::engine::{calc_channel_volume, calc_timer};
-use nitro_snd::tables::{DECIBEL_SQUARE_TABLE, PITCH_TABLE, SINE_TABLE, VOLUME_TABLE};
-use nitro_snd::{Driver, Renderer, SequenceData, Variant};
+use nitro_sequencer::engine::{calc_channel_volume, calc_timer};
+use nitro_sequencer::tables::{DECIBEL_SQUARE_TABLE, PITCH_TABLE, SINE_TABLE, VOLUME_TABLE};
+use nitro_sequencer::{Driver, Renderer, SequenceData, Variant};
 
 #[test]
 fn tables_follow_their_formulas() {

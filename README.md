@@ -1,4 +1,4 @@
-# nitro-snd
+# nitro-sequencer
 
 **Pure Rust, zero-dependency software synthesizer and byte-exact golden-tested emulator of the Nintendo DS NitroSDK SND sound driver: NITRO-Composer sequences (`SSEQ`, `SSAR`) through banks (`SBNK`) and wave archives (`SWAR`).**
 
@@ -7,25 +7,25 @@
 
 > **Looking for a ready-to-use CLI?** `ndskit audio render game.nds -o bgm.wav` (or an `.sdat` with `--seq NAME`) plays any sequence of a DS cartridge through this crate, as part of the **ndskit** toolkit.
 
-Most DS games play their music and sound effects with the sound driver of Nintendo's NitroSDK: a sequencer on the sub-processor (ARM7) that reads NITRO-Composer sequences, allocates the sixteen hardware channels, runs envelopes, sweeps and LFOs and writes the sound registers every 5.2 ms. `nitro-snd` is that driver, ported from the retail ARM7 code and checked tick by tick against it. The hardware it drives is the companion crate **ntr-sound**.
+Most DS games play their music and sound effects with the sound driver of Nintendo's NitroSDK: a sequencer on the sub-processor (ARM7) that reads NITRO-Composer sequences, allocates the sixteen hardware channels, runs envelopes, sweeps and LFOs and writes the sound registers every 5.2 ms. `nitro-sequencer` is that driver, ported from the retail ARM7 code and checked tick by tick against it. The hardware it drives is the companion crate **nds-spu**.
 
 ---
 
 ## Features
 
-- **No dependencies beyond its hardware crate**: `ntr-sound` (also zero-dependency).
+- **No dependencies beyond its hardware crate**: `nds-spu` (also zero-dependency).
 - **`#![no_std]` + `alloc`** (`default = ["std"]`), **`#![forbid(unsafe_code)]`**.
 - **The whole driver**: players, the 32-track pool, the command set (notes, waits, programs, jumps, calls, loops, variables and comparisons, random and variable arguments, conditional `if` prefix, tie, portamento, sweep, LFO, ADSR overrides, mute), channel allocation by priority and loudness in the driver's channel order, envelope / sweep / LFO / volume / pitch / pan per tick, register writes.
 - **Driver builds**: the driver changed across NitroSDK 2.x, 3.x-5.x and TwlSDK. [`Variant`] switches each behaviour that differs; `Variant::detect(arm7_module)` reads a game's own build from its ARM7 module.
 - **Per-tick channel state**: `Renderer::registers()` returns the 0x120 bytes of sound registers after each driver tick, the output the golden gate compares.
-- **Audio**: `Renderer::render_interval` mixes the time between ticks into interleaved stereo `i16` at the hardware rate (32,728.5 Hz) through `ntr-sound`.
+- **Audio**: `Renderer::render_interval` mixes the time between ticks into interleaved stereo `i16` at the hardware rate (32,728.5 Hz) through `nds-spu`.
 
 ---
 
 ## Quickstart
 
 ```rust,no_run
-use nitro_snd::{Renderer, SequenceData, Variant};
+use nitro_sequencer::{Renderer, SequenceData, Variant};
 
 let (sseq, sbnk, swar) = (std::fs::read("bgm.sseq")?, std::fs::read("bank.sbnk")?, std::fs::read("wave.swar")?);
 let data = SequenceData::sseq(&sseq, &sbnk, [Some(&swar[..]), None, None, None]);
@@ -52,7 +52,7 @@ The ground truth is the retail driver itself. Our harness maps a game's own ARM7
 2. tick 0: register update, then the start-sequence command (player 0) in the command slot, then sequencer, channel stage, shared work, random step;
 3. every further tick: the periodic loop body, after time advanced by one SND alarm period (2,728 OS ticks = 87,296 sound-timer clocks).
 
-`Renderer` runs exactly this drive. After each tick both sides dump the sound registers; the gate compares the SHA-256 of the whole stream (and the tick count; the stop rule is "player stopped and no channel busy"). Two things are shared rather than measured: the busy flag of one-shot channels (counted in timer clocks, `ntr-sound`), and the BIOS pitch and volume tables (the ARM7 driver reads them through SVC 0x1B / 0x1C; we use the ARM9 SND library's copies from retail games, identical in hundreds of images).
+`Renderer` runs exactly this drive. After each tick both sides dump the sound registers; the gate compares the SHA-256 of the whole stream (and the tick count; the stop rule is "player stopped and no channel busy"). Two things are shared rather than measured: the busy flag of one-shot channels (counted in timer clocks, `nds-spu`), and the BIOS pitch and volume tables (the ARM7 driver reads them through SVC 0x1B / 0x1C; we use the ARM9 SND library's copies from retail games, identical in hundreds of images).
 
 Results (2026-11-26):
 
@@ -68,7 +68,7 @@ The samples and goldens live only in the external corpus (`FORMATKIT_CORPUS_DIR`
 ## What is exact and what is modelled
 
 - **Exact**: the per-tick register state of the driver for the supported builds, as above.
-- **Modelled** (in `ntr-sound`): the PCM mix. Its structure follows the NITRO Programming Manual's block diagram; interpolation, rounding, the pan law, PSG and noise waveforms are not documented and are not verified on hardware. A cross-check against DeSmuME (an emulator, a behaviour reference, not hardware) replayed the crate's register writes in a minimal DS image: per-tick level envelopes agree (correlation >= 0.997 on four sequences), PCM waveforms correlate 0.84-0.95 (0.45 on a PSG/noise sequence), and DeSmuME's output is 24 dB louder (a scale difference in the final stage: our model keeps the manual's 28-bit mixer sum and narrows it to 16 bits after the master volume, leaving headroom for 16 full channels; which scaling the hardware uses is not documented).
+- **Modelled** (in `nds-spu`): the PCM mix. Its structure follows the NITRO Programming Manual's block diagram; interpolation, rounding, the pan law, PSG and noise waveforms are not documented and are not verified on hardware. A cross-check against DeSmuME (an emulator, a behaviour reference, not hardware) replayed the crate's register writes in a minimal DS image: per-tick level envelopes agree (correlation >= 0.997 on four sequences), PCM waveforms correlate 0.84-0.95 (0.45 on a PSG/noise sequence), and DeSmuME's output is 24 dB louder (a scale difference in the final stage: our model keeps the manual's 28-bit mixer sum and narrows it to 16 bits after the master volume, leaving headroom for 16 full channels; which scaling the hardware uses is not documented).
 - **Not modelled**: anything the ARM9 side of a game does to a running sequence (`NNS_Snd*` fades, player volumes, track muting from the game, sequence variables written by the game). The render is the sequence as the driver plays it alone.
 
 ---

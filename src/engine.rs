@@ -7,7 +7,7 @@
 //! registers. Field names follow the meaning we read from the decompiles; offsets in comments
 //! are the retail structure offsets.
 
-use ntr_sound::{Bus, Hardware, Memory};
+use nds_spu::{Bus, Hardware, Memory};
 
 use crate::tables::*;
 use crate::variant::Variant;
@@ -139,7 +139,7 @@ fn rate_conv(x: u8) -> u16 {
     match x {
         0x7F => 0xFFFF,
         0x7E => 0x3C00,
-        x if x < 0x32 => (u16::from(x) * 2 + 1) & 0xFFFF,
+        x if x < 0x32 => u16::from(x) * 2 + 1,
         x => (0x1E00_i32 / (0x7E - i32::from(x))) as u16,
     }
 }
@@ -941,6 +941,7 @@ impl Driver {
         c.release = rate_conv(r);
     }
 
+    #[allow(clippy::too_many_arguments)] // mirrors the driver routine's parameter list
     fn inst_setup(
         &mut self,
         mem: &Memory,
@@ -1514,34 +1515,32 @@ impl Driver {
                         }
                     }
                 }
-                0xF0 => {
-                    if run {
-                        let tr = &mut self.tracks[t];
-                        match cmd {
-                            0xFC => {
-                                if tr.depth != 0 {
-                                    let d = usize::from(tr.depth) - 1;
-                                    let mut n = tr.loop_count[d];
-                                    if n != 0 {
-                                        n -= 1;
-                                        if n == 0 {
-                                            tr.depth -= 1;
-                                            continue;
-                                        }
+                0xF0 if run => {
+                    let tr = &mut self.tracks[t];
+                    match cmd {
+                        0xFC => {
+                            if tr.depth != 0 {
+                                let d = usize::from(tr.depth) - 1;
+                                let mut n = tr.loop_count[d];
+                                if n != 0 {
+                                    n -= 1;
+                                    if n == 0 {
+                                        tr.depth -= 1;
+                                        continue;
                                     }
-                                    tr.loop_count[d] = n;
-                                    tr.ptr = tr.call_stack[d];
                                 }
+                                tr.loop_count[d] = n;
+                                tr.ptr = tr.call_stack[d];
                             }
-                            0xFD => {
-                                if tr.depth != 0 {
-                                    tr.depth -= 1;
-                                    tr.ptr = tr.call_stack[usize::from(tr.depth)];
-                                }
-                            }
-                            0xFF => return false,
-                            _ => {}
                         }
+                        0xFD => {
+                            if tr.depth != 0 {
+                                tr.depth -= 1;
+                                tr.ptr = tr.call_stack[usize::from(tr.depth)];
+                            }
+                        }
+                        0xFF => return false,
+                        _ => {}
                     }
                 }
                 _ => {}

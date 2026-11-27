@@ -13,7 +13,7 @@
 //! to make a missing corpus or an empty key a failure.
 
 use formatkit_corpus_test::{hash_bytes, run_dir, Args, Digest};
-use nitro_snd::{Renderer, SequenceData, Variant};
+use nitro_sequencer::{Renderer, SequenceData, Variant};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 

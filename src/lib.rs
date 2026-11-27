@@ -1,4 +1,4 @@
-//! # nitro-snd
+//! # nitro-sequencer
 //!
 //! Pure Rust, zero-dependency software synthesizer and byte-exact emulator of the
 //! **Nintendo DS NitroSDK SND sound driver**: the ARM7 sequencer that plays NITRO-Composer
@@ -8,7 +8,7 @@
 //! The driver is a port of the retail ARM7 code (players, tracks, software channels,
 //! envelopes, sweeps, LFOs, channel allocation and the register writes), checked tick by tick
 //! against the retail drivers run in an emulator. It drives the hardware model of the
-//! companion crate [`ntr_sound`], which turns the registers into PCM.
+//! companion crate [`nds_spu`], which turns the registers into PCM.
 //!
 //! ## What is exact and what is modelled
 //!
@@ -18,21 +18,21 @@
 //!   ARM7 driver of real games, one driver build per SDK generation ([`Variant`]).
 //! - **Shared assumption:** the driver reads back one hardware bit, the busy flag of
 //!   one-shot channels; both sides use the same timer-clock count for it
-//!   ([`ntr_sound::Hardware::advance`]). The BIOS pitch and volume tables are the ARM9 SND
+//!   ([`nds_spu::Hardware::advance`]). The BIOS pitch and volume tables are the ARM9 SND
 //!   library's copies (see [`tables`]).
-//! - **Modelled:** the PCM mixing in [`ntr_sound`] (interpolation, narrowing shifts, PSG and
+//! - **Modelled:** the PCM mixing in [`nds_spu`] (interpolation, narrowing shifts, PSG and
 //!   noise waveforms) follows the NITRO Programming Manual's block diagrams but is not
 //!   verified against hardware.
 //!
 //! ## Quickstart
 //!
 //! ```no_run
-//! use nitro_snd::{Renderer, SequenceData, Variant};
+//! use nitro_sequencer::{Renderer, SequenceData, Variant};
 //!
 //! # let (sseq, sbnk, swar) = (vec![0u8; 0], vec![0u8; 0], vec![0u8; 0]);
 //! let data = SequenceData::sseq(&sseq, &sbnk, [Some(&swar[..]), None, None, None]);
 //! let mut r = Renderer::new(&data, Variant::NITRO_4).unwrap();
-//! let mut pcm = Vec::new(); // interleaved stereo i16 at ntr_sound::OUTPUT_RATE_HZ
+//! let mut pcm = Vec::new(); // interleaved stereo i16 at nds_spu::OUTPUT_RATE_HZ
 //! for _ in 0..1000 {
 //!     r.tick();                      // one driver tick (~5.2 ms)
 //!     let regs = r.registers();      // per-tick channel state
@@ -58,10 +58,10 @@ pub mod tables;
 pub mod variant;
 
 pub use engine::Driver;
-pub use ntr_sound;
+pub use nds_spu;
 pub use variant::Variant;
 
-use ntr_sound::{Hardware, Memory};
+use nds_spu::{Hardware, Memory};
 
 /// Timer clocks per driver tick: the SND alarm period, 2728 OS ticks of 64 bus clocks
 /// (174592 bus clocks, about 5.21 ms), read from the retail drivers.
@@ -201,7 +201,7 @@ impl Layout {
 /// data window at [`DATA_BASE`] appears to it at `DATA_BASE & 0x07FF_FFFF`.
 struct DataView<'a>(&'a Memory);
 
-impl ntr_sound::Bus for DataView<'_> {
+impl nds_spu::Bus for DataView<'_> {
     fn read8(&self, addr: u32) -> u8 {
         let a = if addr < 0x0200_0000 {
             addr | DATA_BASE
@@ -304,7 +304,7 @@ impl Renderer {
     }
 
     /// Render the interval up to the next tick as interleaved stereo `i16` samples at
-    /// [`ntr_sound::OUTPUT_RATE_HZ`] (170 or 171 frames per tick).
+    /// [`nds_spu::OUTPUT_RATE_HZ`] (170 or 171 frames per tick).
     pub fn render_interval(&mut self, out: &mut Vec<i16>) {
         let mem = DataView(&self.mem);
         self.hw.render(&mem, TICK_TIMER_CLOCKS, &mut |l, r| {
@@ -315,7 +315,7 @@ impl Renderer {
     }
 
     /// The sound registers `0x04000400..0x04000520` after the last tick.
-    pub fn registers(&self) -> &[u8; ntr_sound::regs::LEN] {
+    pub fn registers(&self) -> &[u8; nds_spu::regs::LEN] {
         self.hw.registers()
     }
 

@@ -5,7 +5,7 @@
 //! "offset": N, "bank": PATH, "swars": [PATH | null; 4], "dump": PATH?}`.
 use std::io::{BufRead, Write};
 
-use nitro_snd::{Renderer, SequenceData, Variant};
+use nitro_sequencer::{Renderer, SequenceData, Variant};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
