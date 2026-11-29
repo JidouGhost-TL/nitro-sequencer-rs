@@ -59,7 +59,8 @@ Results (2026-11-26):
 | Gate | Result |
 | --- | --- |
 | Corpus run: every SEQ/SSAR sequence of every DS title with an SDAT, against that title's own driver, 1,536 ticks each | 2,901 titles fully byte-exact (888,733 sequences); 3 titles have a sequence whose loop never waits (the retail driver never returns either); 126 titles have no NitroSDK driver; 79 have no playable sequence |
-| Golden key `snd-synth-render` (external corpus): 149 sequences from up to 2 titles per driver version cluster (31 clusters, NitroSDK 2.0 to TwlSDK 5.5), 3,000 ticks each | 149 / 149 byte-exact |
+| Thumb builds (2026-11-28): the 126 titles first filed as having no NitroSDK driver carry the same driver compiled to Thumb (7 build families, NitroSDK 2.0 to TwlSDK 5.5); every sequence against that title's own Thumb driver, 1,536 ticks each | 122 titles fully byte-exact; 4 titles error in the retail driver itself (a 96 MB voice wave archive the game loads its own way) |
+| Golden key `snd-synth-render` (external corpus): 149 sequences from up to 2 titles per driver version cluster (31 clusters, NitroSDK 2.0 to TwlSDK 5.5), plus 32 from the 7 Thumb-build families, 3,000 ticks each | 181 / 181 byte-exact |
 
 The samples and goldens live only in the external corpus (`FORMATKIT_CORPUS_DIR`), never in this repository; `tests/corpus.rs` skips without it. Run it through `tools/run-corpus-safe.sh`.
 
