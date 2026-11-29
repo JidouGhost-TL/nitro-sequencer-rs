@@ -65,6 +65,47 @@ fn detects_both_generations() {
     assert_eq!(Variant::detect(&[0u8; 64]), None);
 }
 
+#[test]
+fn detects_thumb_builds() {
+    let bytes = |h: &[u16]| h.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    // movs r0,#0x78; strh r0,[r4,#0x18]; adds r0,#0x88; strh r0,[r4,#0x1a]; movs r0,#0xf0;
+    // strh r0,[r4,#0x1c]
+    let new = [0x2078u16, 0x8320, 0x3088, 0x8360, 0x20F0, 0x83A0];
+    // movs r1,#0x78; strh r1,[r0,#0x18]; ldr r1,[pc,#..]; strh r1,[r0,#0x1a]; strh r2,[r0,#0x1c]
+    let old = [0x2178u16, 0x8301, 0x4913, 0x8341, 0x8382, 0x46C0];
+    let v = Variant::detect(&bytes(&new)).expect("thumb prepare/start build");
+    assert!(v.prepared_start && v.mute_command);
+    let v = Variant::detect(&bytes(&old)).expect("thumb immediate-start build");
+    assert!(!v.prepared_start);
+    // the 0xC0 switch: subs r6,#0xc0; cmp r6,#0x16; bls; b default; adds r0,r6,r6; add r0,pc;
+    // ldrh r0,[r0,#8]; lsls r0,r0,#16; asrs r0,r0,#16; add r0,pc; bx r0; then the offsets
+    let mut code = new.to_vec();
+    let sw = code.len();
+    code.extend_from_slice(&[
+        0x3EC0, 0x2E16, 0xD900, 0xE7FE, 0x19B0, 0x4478, 0x8900, 0x0400, 0x1400, 0x4478, 0x4700,
+    ]);
+    let table = code.len();
+    let base = 2 * (sw + 9) + 4; // the second add + 4
+    let body = table + 23; // case bodies after the 23 offsets
+    for k in 0..23 {
+        code.push((2 * (body + 5 * k) - base + 1) as u16);
+    }
+    for k in 0..23 {
+        // case 8 (0xC8): two calls; case 9 (0xC9): none; others one
+        let calls: &[u16] = match k {
+            8 => &[0xF000, 0xF800, 0xF000, 0xF800],
+            9 => &[0x46C0, 0x46C0, 0x46C0, 0x46C0],
+            _ => &[0xF000, 0xF800, 0x46C0, 0x46C0],
+        };
+        code.extend_from_slice(calls);
+        code.push(0xE7FE); // b (the case's closing branch)
+    }
+    let v = Variant::detect(&bytes(&code)).expect("thumb build with switch");
+    assert!(!v.mute_command, "switch ends at 0xD6");
+    assert!(v.tie_detaches);
+    assert!(!v.porta_releases);
+}
+
 fn header(magic: &[u8; 4], size: usize, blocks: u16) -> Vec<u8> {
     let mut h = magic.to_vec();
     h.extend_from_slice(&0xFEFFu16.to_le_bytes());
