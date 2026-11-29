@@ -16,7 +16,7 @@ Most DS games play their music and sound effects with the sound driver of Ninten
 - **No dependencies beyond its hardware crate**: `nds-spu` (also zero-dependency).
 - **`#![no_std]` + `alloc`** (`default = ["std"]`), **`#![forbid(unsafe_code)]`**.
 - **The whole driver**: players, the 32-track pool, the command set (notes, waits, programs, jumps, calls, loops, variables and comparisons, random and variable arguments, conditional `if` prefix, tie, portamento, sweep, LFO, ADSR overrides, mute), channel allocation by priority and loudness in the driver's channel order, envelope / sweep / LFO / volume / pitch / pan per tick, register writes.
-- **Driver builds**: the driver changed across NitroSDK 2.x, 3.x-5.x and TwlSDK. [`Variant`] switches each behaviour that differs; `Variant::detect(arm7_module)` reads a game's own build from its ARM7 module.
+- **Driver builds**: the driver changed across NitroSDK 2.x, 3.x-5.x and TwlSDK. [`Variant`] switches each behaviour that differs; `Variant::detect(arm7_module)` reads a game's own build from its ARM7 module, whether the driver there is compiled to ARM or to Thumb (some ARM7 components carry a Thumb build of the same driver; it behaves identically).
 - **Per-tick channel state**: `Renderer::registers()` returns the 0x120 bytes of sound registers after each driver tick, the output the golden gate compares.
 - **Audio**: `Renderer::render_interval` mixes the time between ticks into interleaved stereo `i16` at the hardware rate (32,728.5 Hz) through `nds-spu`.
 
