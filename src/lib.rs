@@ -1,6 +1,6 @@
 //! # nitro-sequencer
 //!
-//! Pure Rust, zero-dependency software synthesizer and byte-exact emulator of the
+//! Pure Rust software synthesizer and byte-exact emulator of the
 //! **Nintendo DS NitroSDK SND sound driver**: the ARM7 sequencer that plays NITRO-Composer
 //! sequences (`SSEQ`, `SSAR`) through instrument banks (`SBNK`) and wave archives (`SWAR`) in
 //! thousands of DS games.

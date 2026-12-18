@@ -1,12 +1,15 @@
 //! Numeric tables of the SND driver.
 //!
-//! - [`PITCH_TABLE`]: the BIOS pitch table (SVC 0x1B `GetPitchTable`) the ARM7 driver's timer
+//! - [`PITCH_TABLE`]: the BIOS pitch table (SVC 0x1B) the ARM7 driver's timer
 //!   calculation reads. Every entry equals `round(65536 * (2^(i/768) - 1))`; the same 768
 //!   values are the pitch table of the ARM9 SND library in 543 retail images (the ARM9 BIOS has
 //!   no sound calls, so the ARM9 library carries its own copy).
-//! - [`VOLUME_TABLE`]: the BIOS volume table (SVC 0x1C `GetVolumeTable`), index = attenuation in
-//!   0.1 dB + 723. The values are the ARM9 SND library's copy, identical in 493 retail images. That
-//!   the ARM7 BIOS returns the same values is an assumption (one documented API on both CPUs).
+//! - [`VOLUME_TABLE`]: the BIOS volume table (SVC 0x1C), index = attenuation in 0.1 dB + 723.
+//!   The values are the ARM9 SND library's copy, identical in 493 retail images. That the ARM7
+//!   BIOS returns the same values is an assumption (one documented API on both CPUs). They
+//!   follow `round(128 * 10^(dB / 20) * divider)` (divider 16, 4, 2, 1 for the four data-shift
+//!   ranges of [`crate::engine::calc_channel_volume`]) only to within 1, so this table is
+//!   data, not a formula.
 //! - [`DECIBEL_SQUARE_TABLE`]: volume 0-127 to attenuation (0.1 dB) of the squared amplitude;
 //!   `round(400 * log10(i / 127))` for `i >= 2`, with -723 and -722 for 0 and 1. Equal to the
 //!   table in the retail ARM7 driver.

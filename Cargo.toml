@@ -4,15 +4,18 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.75"
 authors = ["The ndskit Authors"]
-description = "Pure Rust, zero-dependency software synthesizer and byte-exact golden-tested emulator of the Nintendo DS NitroSDK SND sound driver (SSEQ / SSAR sequences, SBNK banks, SWAR waves)"
+description = "Pure Rust, no_std model of the Nintendo DS NitroSDK SND sound driver (SSEQ / SSAR sequences, SBNK banks, SWAR waves): per-tick sound registers byte-exact against the retail drivers, audio through the nds-spu hardware model"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/jidoughost-tl/nitro-sequencer-rs"
+repository = "https://github.com/JidouGhost-TL/nitro-sequencer-rs"
+homepage = "https://github.com/JidouGhost-TL/nitro-sequencer-rs"
+documentation = "https://docs.rs/nitro-sequencer"
+include = ["/src", "/tests", "/examples", "/tools", "/README.md", "/CHANGELOG.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
 keywords = ["nds", "nitro", "sseq", "audio", "synthesizer"]
 categories = ["multimedia::audio", "emulators", "no-std"]
 
 [dependencies]
-nds-spu = { version = "=0.1.0", path = "../nds-spu-rs", default-features = false, features = ["alloc"] }
+nds-spu = { version = "0.1.0", path = "../nds-spu-rs", default-features = false, features = ["alloc"] }
 
 [features]
 default = ["std"]
@@ -24,3 +27,30 @@ formatkit-core = "=0.1.16"
 formatkit-corpus-test = "=0.1.16"
 serde_json = "1"
 sha2 = "0.10"
+
+[[example]]
+name = "snd_state"
+required-features = ["std"]
+
+[[example]]
+name = "snd_replay"
+required-features = ["std"]
+
+[[test]]
+name = "corpus"
+required-features = ["std"]
+
+[[test]]
+name = "unit"
+required-features = ["std"]
+
+[[test]]
+name = "hostile_input"
+required-features = ["std"]
+
+[[test]]
+name = "retail_synthetic"
+required-features = ["std"]
+
+[package.metadata.docs.rs]
+all-features = true

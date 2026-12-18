@@ -47,6 +47,10 @@ pub struct Variant {
     /// -32768 for 0) right after the squared one. Volume bytes above 127 (which the driver
     /// does not range-check) then read that table instead of the shift and channel-order
     /// tables, and attack values above 127 read different bytes.
+    ///
+    /// This flag also says where the attack table sits in [`Variant::rodata_tail`], so the
+    /// two must agree: when setting it by hand, start from the constant that has the same
+    /// value ([`Variant::NITRO_4`] true, [`Variant::NITRO_2`] false).
     pub linear_db_table: bool,
     /// The 512 bytes of read-only data that follow the squared-volume table in this build.
     /// The driver does not range-check volume bytes (track volume and expression can wrap

@@ -1,7 +1,9 @@
 //! Unit tests on synthetic inputs (the real-data gate is `tests/corpus.rs`).
 
 use nitro_sequencer::engine::{calc_channel_volume, calc_timer};
-use nitro_sequencer::tables::{DECIBEL_SQUARE_TABLE, PITCH_TABLE, SINE_TABLE, VOLUME_TABLE};
+use nitro_sequencer::tables::{
+    DECIBEL_SQUARE_TABLE, LINEAR_DB_TABLE, PITCH_TABLE, SINE_TABLE, VOLUME_TABLE,
+};
 use nitro_sequencer::{Driver, Renderer, SequenceData, Variant};
 
 #[test]
@@ -18,8 +20,30 @@ fn tables_follow_their_formulas() {
         let f = (127.0 * (i as f64 * std::f64::consts::PI / 64.0).sin()).round() as i8;
         assert_eq!(v, f, "sine {i}");
     }
+    for (i, &v) in LINEAR_DB_TABLE.iter().enumerate().skip(1) {
+        let f = (200.0 * (i as f64 / 127.0).log10()).round() as i16;
+        assert_eq!(v, f, "linear decibel {i}");
+    }
+    assert_eq!(LINEAR_DB_TABLE[0], -32768);
     assert_eq!(VOLUME_TABLE[723], 127);
     assert_eq!(VOLUME_TABLE[0], 0);
+    // the volume table is data; it stays within 1 of the rounded curve of its four
+    // data-shift ranges
+    for (i, &v) in VOLUME_TABLE.iter().enumerate() {
+        let db = i as i32 - 723;
+        let divider = match db {
+            ..=-241 => 16.0,
+            -240..=-121 => 4.0,
+            -120..=-61 => 2.0,
+            _ => 1.0,
+        };
+        let f = 128.0 * 10f64.powf(f64::from(db) / 200.0) * divider;
+        assert!(
+            (f64::from(v) - f.round()).abs() <= 1.0,
+            "volume {i}: {v} vs {f}"
+        );
+        assert_eq!(calc_channel_volume(db) & 0xFF, u16::from(v));
+    }
 }
 
 #[test]
