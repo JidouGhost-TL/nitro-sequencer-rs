@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: nitro-sequencer-rs
+    steps:
+      # Cargo.toml names nds-spu by version and by the sibling path ../nds-spu-rs, so
+      # both repositories are checked out next to each other.
+      - uses: actions/checkout@v4
+        with:
+          path: nitro-sequencer-rs
+      - uses: actions/checkout@v4
+        with:
+          repository: JidouGhost-TL/nds-spu-rs
+          path: nds-spu-rs
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Check formatting
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo fmt --check
+      - name: Run clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run clippy (no default features)
+        run: cargo clippy --all-targets --no-default-features -- -D warnings
+      # The corpus test needs an external corpus; without it, it prints a skip notice
+      # and passes. The retail-synthetic golden is in the repository.
+      - name: Run tests
+        run: cargo test
+      - name: Run tests (no default features)
+        run: cargo test --no-default-features
+      - name: Run tests (alloc only)
+        run: cargo test --no-default-features --features alloc
+      - name: Build documentation
+        run: cargo doc --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
