@@ -66,6 +66,9 @@ use nds_spu::{Hardware, Memory};
 /// Timer clocks per driver tick: the SND alarm period, 2728 OS ticks of 64 bus clocks
 /// (174592 bus clocks, about 5.21 ms), read from the retail drivers.
 pub const TICK_TIMER_CLOCKS: u32 = 87_296;
+/// Most stereo frames one tick interval renders (170.5 on average, see
+/// [`Renderer::render_interval`]).
+const FRAMES_PER_TICK_MAX: usize = (TICK_TIMER_CLOCKS / nds_spu::OUTPUT_PERIOD) as usize + 1;
 /// Address the canonical layout places the first file at (a region apart from the driver
 /// image, so files of any size fit; only `SOUNDxSAD` values depend on it).
 pub const DATA_BASE: u32 = 0x0800_0000;
@@ -177,8 +180,8 @@ impl Layout {
     pub fn canonical(data: &SequenceData<'_>) -> Self {
         let mut top = DATA_BASE;
         let mut place = |len: usize| {
-            let a = (top + DATA_ALIGN - 1) & !(DATA_ALIGN - 1);
-            top = a + len as u32;
+            let a = top.wrapping_add(DATA_ALIGN - 1) & !(DATA_ALIGN - 1);
+            top = a.wrapping_add(len as u32);
             a
         };
         let seq = place(data.seq.len());
@@ -239,6 +242,11 @@ impl Renderer {
     }
 
     /// Load the files at the given addresses.
+    ///
+    /// Addresses wrap in the 32-bit address space and a later file shadows an earlier one
+    /// where they overlap (order: sequence, bank, wave archives). For the rendered audio the
+    /// wave data must be reachable through the sound unit's 27-bit source address: main-memory
+    /// addresses (`0x0200_0000..0x0800_0000`) or the canonical window at [`DATA_BASE`].
     pub fn with_layout(
         data: &SequenceData<'_>,
         variant: Variant,
@@ -262,7 +270,10 @@ impl Renderer {
                     return Err(Error::NotWaveArchive(i));
                 }
                 mem.map(layout.wave_archives[i], w);
-                mem.write32(layout.bank + 0x18 + 8 * i as u32, layout.wave_archives[i]);
+                mem.write32(
+                    layout.bank.wrapping_add(0x18 + 8 * i as u32),
+                    layout.wave_archives[i],
+                );
             }
         }
         let mut hw = Hardware::new();
@@ -307,6 +318,7 @@ impl Renderer {
     /// [`nds_spu::OUTPUT_RATE_HZ`] (170 or 171 frames per tick).
     pub fn render_interval(&mut self, out: &mut Vec<i16>) {
         let mem = DataView(&self.mem);
+        out.reserve(2 * FRAMES_PER_TICK_MAX);
         self.hw.render(&mem, TICK_TIMER_CLOCKS, &mut |l, r| {
             out.push(l);
             out.push(r);

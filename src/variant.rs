@@ -1,9 +1,10 @@
 //! Driver variants.
 //!
 //! The ARM7 sound driver changed across NitroSDK and TwlSDK releases. Each [`Variant`] switches
-//! one behaviour that differs between retail driver builds; [`Variant::for_driver`] maps the
-//! driver generations found in the corpus to their switches. Every switch was read from our
-//! decompiles of the retail drivers and is checked by the byte-exact gate.
+//! one behaviour that differs between retail driver builds; [`Variant::detect`] reads the
+//! switches of a game's own build from its ARM7 module, and [`Variant::NITRO_2`] /
+//! [`Variant::NITRO_4`] are the two common sets. Every switch was read from our decompiles of
+//! the retail drivers and is checked by the byte-exact gate.
 
 /// Behaviour switches of one driver build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -142,7 +143,7 @@ impl Variant {
     ///   and detach, [`Variant::tie_detaches`]) and `0xC9` (a call: [`Variant::porta_releases`]).
     ///
     /// The same two readings are made on Thumb builds of the driver (some ARM7 components carry
-    /// the SND driver compiled to Thumb), see [`Variant::thumb_generation`].
+    /// the SND driver compiled to Thumb).
     ///
     /// Both readings are checked by the corpus gate, which renders every title with the
     /// variant detected here.

@@ -31,6 +31,7 @@ pub const SHARED_WORK_SIZE: usize = 0x800;
 
 /// LFO state (`+0x28` in a channel, parameters only at `+0x18` in a track).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Lfo {
     /// 0 pitch, 1 volume, 2 pan.
     pub target: u8,
@@ -202,6 +203,7 @@ pub fn calc_timer(timer: u16, pitch: i32) -> u16 {
 
 /// One software channel (`0x54` bytes in the driver).
 #[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
 pub struct ExChannel {
     /// Hardware channel number.
     pub id: u8,
@@ -285,6 +287,7 @@ pub struct ExChannel {
 
 /// One track (`0x40` bytes in the driver).
 #[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
 pub struct Track {
     /// Bit 0 allocated, 1 note-wait, 2 mute, 3 tie, 4 note-finish wait, 5 portamento,
     /// 6 compare result, 7 channel mask locked.
@@ -349,6 +352,7 @@ pub struct Track {
 
 /// One sequence player (`0x24` bytes in the driver).
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Player {
     /// Allocated / playing.
     pub active: bool,
@@ -411,6 +415,7 @@ struct Inst {
 
 /// The ARM7 sound driver state.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Driver {
     /// Behaviour switches.
     pub variant: Variant,
@@ -433,7 +438,9 @@ pub struct Driver {
     pub runaway: bool,
 }
 
-/// Commands one track may execute in one step before it counts as a runaway loop.
+/// Commands one track may execute in one step before it counts as a runaway loop. This is
+/// the only bound of this port that the retail driver does not have; no sequence of the
+/// corpus that the retail driver finishes comes near it.
 pub const COMMAND_LIMIT: u32 = 1 << 20;
 
 impl Driver {
@@ -864,23 +871,23 @@ impl Driver {
 
     // ------------------------------------------------------------------ bank
     fn bank_lookup(&self, mem: &Memory, bank: u32, program: i32, key: i32) -> Option<Inst> {
-        if program < 0 || program as u32 >= mem.read32(bank + 0x38) {
+        if program < 0 || program as u32 >= mem.read32(bank.wrapping_add(0x38)) {
             return None;
         }
-        let w = mem.read32(bank + 0x3C + program as u32 * 4);
+        let w = mem.read32(bank.wrapping_add(0x3C + program as u32 * 4));
         let kind = w as u8;
-        let off = bank + (w >> 8);
+        let off = bank.wrapping_add(w >> 8);
         let rd = |a: u32| -> Inst {
             Inst {
                 kind: 0,
                 a: mem.read16(a),
-                b: mem.read16(a + 2),
-                key: mem.read8(a + 4),
-                attack: mem.read8(a + 5),
-                decay: mem.read8(a + 6),
-                sustain: mem.read8(a + 7),
-                release: mem.read8(a + 8),
-                pan: mem.read8(a + 9),
+                b: mem.read16(a.wrapping_add(2)),
+                key: mem.read8(a.wrapping_add(4)),
+                attack: mem.read8(a.wrapping_add(5)),
+                decay: mem.read8(a.wrapping_add(6)),
+                sustain: mem.read8(a.wrapping_add(7)),
+                release: mem.read8(a.wrapping_add(8)),
+                pan: mem.read8(a.wrapping_add(9)),
             }
         };
         let max_simple = if self.variant.inst_kind5 { 5 } else { 4 };
@@ -892,25 +899,25 @@ impl Driver {
             }
             0x10 => {
                 let lo = i32::from(mem.read8(off));
-                let hi = i32::from(mem.read8(off + 1));
+                let hi = i32::from(mem.read8(off.wrapping_add(1)));
                 if key < lo || hi < key {
                     return None;
                 }
-                let e = off + ((key - lo) * 12) as u32 + 2;
-                let mut i = rd(e + 2);
+                let e = off.wrapping_add(((key - lo) * 12) as u32 + 2);
+                let mut i = rd(e.wrapping_add(2));
                 i.kind = mem.read8(e);
                 Some(i)
             }
             0x11 => {
                 let mut k = 0u32;
-                while i32::from(mem.read8(off + k)) < key {
+                while i32::from(mem.read8(off.wrapping_add(k))) < key {
                     k += 1;
                     if k > 7 {
                         return None;
                     }
                 }
-                let e = off + 8 + k * 12;
-                let mut i = rd(e + 2);
+                let e = off.wrapping_add(8 + k * 12);
+                let mut i = rd(e.wrapping_add(2));
                 i.kind = mem.read8(e);
                 Some(i)
             }
@@ -919,11 +926,11 @@ impl Driver {
     }
 
     fn wave_address(&self, mem: &Memory, bank: u32, slot: u16, index: u16) -> u32 {
-        let arc = mem.read32(bank + 0x18 + u32::from(slot) * 8);
-        if arc == 0 || u32::from(index) >= mem.read32(arc + 0x38) {
+        let arc = mem.read32(bank.wrapping_add(0x18 + u32::from(slot) * 8));
+        if arc == 0 || u32::from(index) >= mem.read32(arc.wrapping_add(0x38)) {
             return 0;
         }
-        let off = mem.read32(arc + 0x3C + u32::from(index) * 4);
+        let off = mem.read32(arc.wrapping_add(0x3C + u32::from(index) * 4));
         if self.variant.absolute_wave_offsets {
             if off == 0 {
                 0
@@ -970,11 +977,11 @@ impl Driver {
                     let c = &mut self.channels[ch];
                     c.kind = 0;
                     c.wave_format = mem.read8(wave);
-                    c.wave_loop = mem.read8(wave + 1);
-                    c.wave_rate = mem.read16(wave + 2);
-                    c.base_timer = mem.read16(wave + 4);
-                    c.loop_start = mem.read16(wave + 6);
-                    c.loop_len = mem.read32(wave + 8);
+                    c.wave_loop = mem.read8(wave.wrapping_add(1));
+                    c.wave_rate = mem.read16(wave.wrapping_add(2));
+                    c.base_timer = mem.read16(wave.wrapping_add(4));
+                    c.loop_start = mem.read16(wave.wrapping_add(6));
+                    c.loop_len = mem.read32(wave.wrapping_add(8));
                     c.data = wave.wrapping_add(0xC);
                     Self::start_ex(c, length);
                     true
@@ -1068,16 +1075,16 @@ impl Driver {
     }
 
     fn track_update(&mut self, t: usize, player: usize, release: bool) {
-        let v = self.variant;
+        let v = &self.variant;
         let tr = self.tracks[t];
         let p = self.players[player];
         if v.channel_lengths {
             // oldest drivers: one volume sum (faders included), every channel, no release here
             let vol = (p.ext_volume as i32
                 + i32::from(tr.ext_volume)
-                + db(&v, p.volume)
-                + db(&v, tr.volume)
-                + db(&v, tr.volume2)) as i16;
+                + db(v, p.volume)
+                + db(v, tr.volume)
+                + db(v, tr.volume2)) as i16;
             let pan = (i32::from(tr.pan) + i32::from(tr.ext_pan)).clamp(-0x80, 0x7F);
             let bend = (i32::from(tr.pitch_bend) as u32)
                 .wrapping_mul(u32::from(tr.bend_range))
@@ -1097,10 +1104,9 @@ impl Driver {
                 c.lfo.delay = tr.lfo.delay;
                 cur = c.next;
             }
-            let _ = release;
             return;
         }
-        let mut vol = db(&v, p.volume) + db(&v, tr.volume) + db(&v, tr.volume2);
+        let mut vol = db(v, p.volume) + db(v, tr.volume) + db(v, tr.volume2);
         let mut vol2 = i32::from(tr.ext_volume) + i32::from(p.ext_volume);
         let mut pan = i32::from(tr.pan);
         if v.pan_range && tr.pan_range != 0x7F {
@@ -1385,7 +1391,6 @@ impl Driver {
                 return true;
             }
         }
-        let v = self.variant;
         let mut steps = 0u32;
         while self.tracks[t].wait == 0 && self.tracks[t].flags & 0x10 == 0 {
             steps += 1;
@@ -1545,7 +1550,6 @@ impl Driver {
                 }
                 _ => {}
             }
-            let _ = v;
         }
         true
     }
@@ -1607,7 +1611,6 @@ impl Driver {
     }
 
     fn cmd_cx(&mut self, t: usize, player: usize, cmd: u8, a: i32) {
-        let v = self.variant;
         let b = a as u8;
         match cmd {
             0xC0 => self.tracks[t].pan = b.wrapping_sub(0x40) as i8,
@@ -1625,7 +1628,7 @@ impl Driver {
                 let f = &mut self.tracks[t].flags;
                 *f = (*f & !8) | (b & 1) << 3;
                 self.track_release(t, player, -1);
-                if v.tie_detaches {
+                if self.variant.tie_detaches {
                     self.track_free_channels(t);
                 }
             }
@@ -1633,7 +1636,7 @@ impl Driver {
                 let tr = &mut self.tracks[t];
                 tr.porta_key = b.wrapping_add(tr.transpose as u8);
                 tr.flags |= 0x20;
-                if v.porta_releases {
+                if self.variant.porta_releases {
                     self.track_release(t, player, -1);
                 }
             }
@@ -1644,7 +1647,7 @@ impl Driver {
             0xCE => {
                 let f = &mut self.tracks[t].flags;
                 *f = (*f & !0x20) | (b & 1) << 5;
-                if v.porta_releases {
+                if self.variant.porta_releases {
                     self.track_release(t, player, -1);
                 }
             }
@@ -1662,7 +1665,7 @@ impl Driver {
                 }
             }
             0xD5 => self.tracks[t].volume2 = b,
-            0xD7 if v.mute_command => match b {
+            0xD7 if self.variant.mute_command => match b {
                 0 => self.tracks[t].flags &= !4,
                 1 => self.tracks[t].flags |= 4,
                 2 => {
@@ -1773,6 +1776,10 @@ impl Driver {
 
     /// Start a sequence on a player (the command processor's start command): `base` is the
     /// sequence data address, `offset` the start offset into it, `bank` the bank address.
+    ///
+    /// # Panics
+    ///
+    /// If `player` is not below [`PLAYERS`].
     pub fn start_seq(&mut self, mem: &Memory, player: usize, base: u32, offset: u32, bank: u32) {
         if self.players[player].active {
             self.player_stop(player);
@@ -1841,8 +1848,8 @@ impl Driver {
         self.shared[10..12].copy_from_slice(&(cap as u16).to_le_bytes());
     }
 
-    /// Whether a player still runs.
+    /// Whether a player still runs (false for a player number that does not exist).
     pub fn player_active(&self, player: usize) -> bool {
-        self.players[player].active
+        self.players.get(player).is_some_and(|p| p.active)
     }
 }
