@@ -587,6 +587,7 @@ impl Driver {
                 }
             }
         }
+        #[allow(clippy::needless_range_loop)] // the index is also the channel number
         for ch in 0..CHANNELS {
             let c = &mut self.channels[ch];
             if c.sync != 0 {
@@ -1053,6 +1054,7 @@ impl Driver {
     }
 
     fn alloc_track(&mut self) -> Option<usize> {
+        #[allow(clippy::needless_range_loop)] // the index is also the track number
         for t in 0..TRACKS {
             if self.tracks[t].flags & 1 == 0 {
                 self.tracks[t].flags |= 1;
